@@ -58,7 +58,41 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             var showSettings by remember { mutableStateOf(false) }
-            var voice by remember { mutableStateOf("Kore") }
+            var voice by remember { mutableStateOf("") }
+            var ttsReady by remember { mutableStateOf(false) }
+            var availableVoiceNames by remember {
+                mutableStateOf<List<String>>(emptyList())
+            }
+
+            val textToSpeech = remember {
+                TextToSpeech(this@MainActivity) { result ->
+                    ttsReady = result == TextToSpeech.SUCCESS
+                }
+            }
+
+            DisposableEffect(textToSpeech) {
+                onDispose {
+                    textToSpeech.stop()
+                    textToSpeech.shutdown()
+                }
+            }
+
+            LaunchedEffect(ttsReady) {
+                if (ttsReady) {
+                    availableVoiceNames = textToSpeech.voices
+                        ?.filter { it.locale.language == "en" }
+                        ?.map { it.name }
+                        ?.distinct()
+                        ?.sorted()
+                        ?: emptyList()
+
+                    if (voice.isBlank()) {
+                        voice = textToSpeech.defaultVoice?.name
+                            ?: availableVoiceNames.firstOrNull().orEmpty()
+                    }
+                }
+            }
+
             var wakeWord by remember { mutableStateOf(true) }
             var clapWake by remember { mutableStateOf(false) }
             var whiteTheme by remember { mutableStateOf(false) }
@@ -78,6 +112,7 @@ class MainActivity : ComponentActivity() {
                             foreground = fg,
                             voice = voice,
                             onVoice = { voice = it },
+                            availableVoiceNames = availableVoiceNames,
                             wakeWord = wakeWord,
                             onWakeWord = { wakeWord = it },
                             clapWake = clapWake,
@@ -93,6 +128,9 @@ class MainActivity : ComponentActivity() {
                             activity = this@MainActivity,
                             foreground = fg,
                             voiceOutputEnabled = voiceOutputEnabled,
+                            textToSpeech = textToSpeech,
+                            ttsReady = ttsReady,
+                            selectedVoice = voice,
                             onSettings = { showSettings = true }
                         )
                     }
@@ -107,32 +145,28 @@ private fun HomeScreen(
     activity: MainActivity,
     foreground: Color,
     voiceOutputEnabled: Boolean,
+    textToSpeech: TextToSpeech,
+    ttsReady: Boolean,
+    selectedVoice: String,
     onSettings: () -> Unit
 ) {
     var message by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("READY") }
     var loading by remember { mutableStateOf(false) }
-    var ttsReady by remember { mutableStateOf(false) }
     var isSpeaking by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
 
-    val textToSpeech = remember(context) {
-        TextToSpeech(context) { result ->
-            ttsReady = result == TextToSpeech.SUCCESS
-        }
-    }
-
-    DisposableEffect(textToSpeech) {
-        onDispose {
-            textToSpeech.stop()
-            textToSpeech.shutdown()
-        }
-    }
-
-    LaunchedEffect(ttsReady) {
+    LaunchedEffect(ttsReady, selectedVoice) {
         if (ttsReady) {
-            textToSpeech.language = Locale("en", "IN")
+            val selected = textToSpeech.voices
+                ?.firstOrNull { it.name == selectedVoice }
+
+            if (selected != null) {
+                textToSpeech.voice = selected
+            } else {
+                textToSpeech.language = Locale("en", "IN")
+            }
         }
     }
 
@@ -564,6 +598,7 @@ private fun SettingsScreen(
     foreground: Color,
     voice: String,
     onVoice: (String) -> Unit,
+    availableVoiceNames: List<String>,
     wakeWord: Boolean,
     onWakeWord: (Boolean) -> Unit,
     clapWake: Boolean,
@@ -574,11 +609,6 @@ private fun SettingsScreen(
     onVoiceOutput: (Boolean) -> Unit,
     onBack: () -> Unit
 ) {
-    val voices = listOf(
-        "Aoede", "Charon", "Kore", "Fenrir",
-        "Puck", "Leda", "Orus", "Zephyr"
-    )
-
     Column(
         Modifier
             .fillMaxSize()
@@ -612,10 +642,30 @@ private fun SettingsScreen(
 
         SettingDivider(foreground)
 
-        SettingRow("VOICE", voice, foreground) {
-            val next = (voices.indexOf(voice) + 1) % voices.size
-            onVoice(voices[next])
+        SettingRow(
+            "ANDROID TTS VOICE",
+            voice.ifBlank { "LOADING VOICES..." },
+            foreground
+        ) {
+            if (availableVoiceNames.isNotEmpty()) {
+                val currentIndex = availableVoiceNames.indexOf(voice)
+                val nextIndex =
+                    (currentIndex + 1) % availableVoiceNames.size
+
+                onVoice(availableVoiceNames[nextIndex])
+            }
         }
+
+        Text(
+            if (availableVoiceNames.isEmpty()) {
+                "No English Android voices found yet. Check your phone's Text-to-speech settings."
+            } else {
+                "Tap ANDROID TTS VOICE to cycle through ${availableVoiceNames.size} installed English voices."
+            },
+            color = foreground.copy(alpha = 0.55f),
+            fontSize = 10.sp,
+            lineHeight = 16.sp
+        )
 
         SettingDivider(foreground)
 
