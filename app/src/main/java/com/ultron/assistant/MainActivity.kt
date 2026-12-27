@@ -1,3 +1,4 @@
+```kotlin
 package com.ultron.assistant
 import android.os.Bundle
 import android.Manifest
@@ -5,6 +6,8 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.speech.RecognizerIntent
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
@@ -40,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
 
 private val Black = Color(0xFF000000)
 private val White = Color(0xFFFFFFFF)
@@ -58,6 +62,7 @@ class MainActivity : ComponentActivity() {
             var wakeWord by remember { mutableStateOf(true) }
             var clapWake by remember { mutableStateOf(false) }
             var whiteTheme by remember { mutableStateOf(false) }
+            var voiceOutputEnabled by remember { mutableStateOf(true) }
 
             MaterialTheme {
                 val bg = if (whiteTheme) White else Black
@@ -79,12 +84,15 @@ class MainActivity : ComponentActivity() {
                             onClapWake = { clapWake = it },
                             whiteTheme = whiteTheme,
                             onTheme = { whiteTheme = it },
+                            voiceOutputEnabled = voiceOutputEnabled,
+                            onVoiceOutput = { voiceOutputEnabled = it },
                             onBack = { showSettings = false }
                         )
                     } else {
                         HomeScreen(
                             activity = this@MainActivity,
                             foreground = fg,
+                            voiceOutputEnabled = voiceOutputEnabled,
                             onSettings = { showSettings = true }
                         )
                     }
@@ -98,13 +106,57 @@ class MainActivity : ComponentActivity() {
 private fun HomeScreen(
     activity: MainActivity,
     foreground: Color,
+    voiceOutputEnabled: Boolean,
     onSettings: () -> Unit
 ) {
     var message by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("READY") }
     var loading by remember { mutableStateOf(false) }
+    var ttsReady by remember { mutableStateOf(false) }
+    var isSpeaking by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
+    val textToSpeech = remember(context) {
+        TextToSpeech(context) { result ->
+            ttsReady = result == TextToSpeech.SUCCESS
+        }
+    }
+
+    DisposableEffect(textToSpeech) {
+        onDispose {
+            textToSpeech.stop()
+            textToSpeech.shutdown()
+        }
+    }
+
+    LaunchedEffect(ttsReady) {
+        if (ttsReady) {
+            textToSpeech.language = Locale("en", "IN")
+        }
+    }
+
+    DisposableEffect(textToSpeech) {
+        textToSpeech.setOnUtteranceProgressListener(
+            object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) {
+                    isSpeaking = true
+                    status = "SPEAKING"
+                }
+
+                override fun onDone(utteranceId: String?) {
+                    isSpeaking = false
+                    status = "ONLINE"
+                }
+
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) {
+                    isSpeaking = false
+                    status = "VOICE OUTPUT ERROR"
+                }
+            }
+        )
+        onDispose { }
+    }
 
     val speechLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -199,8 +251,7 @@ private fun HomeScreen(
         message = ""
         loading = true
         status = "CONNECTING"
-
-        Thread {
+                Thread {
             var result = ""
             var error: String? = null
             var connection: HttpURLConnection? = null
@@ -270,6 +321,15 @@ private fun HomeScreen(
                 if (error == null) {
                     messages.add("ULTRON" to result)
                     status = "ONLINE"
+
+                    if (voiceOutputEnabled && ttsReady && result.isNotBlank()) {
+                        textToSpeech.speak(
+                            result,
+                            TextToSpeech.QUEUE_FLUSH,
+                            null,
+                            "ultron_reply_${System.currentTimeMillis()}"
+                        )
+                    }
                 } else {
                     messages.add("SYSTEM" to error!!)
                     status = "CONNECTION ERROR"
@@ -401,6 +461,22 @@ private fun HomeScreen(
                     .padding(10.dp)
             )
 
+            if (isSpeaking) {
+                Text(
+                    "STOP",
+                    color = foreground,
+                    fontSize = 11.sp,
+                    letterSpacing = 2.sp,
+                    modifier = Modifier
+                        .clickable {
+                            textToSpeech.stop()
+                            isSpeaking = false
+                            status = "ONLINE"
+                        }
+                        .padding(10.dp)
+                )
+            }
+
             Text(
                 "SEND",
                 color = foreground,
@@ -423,7 +499,6 @@ private fun HomeScreen(
         )
     }
 }
-
 private val LinearEasingCompat =
     androidx.compose.animation.core.LinearEasing
 
@@ -491,6 +566,8 @@ private fun SettingsScreen(
     onClapWake: (Boolean) -> Unit,
     whiteTheme: Boolean,
     onTheme: (Boolean) -> Unit,
+    voiceOutputEnabled: Boolean,
+    onVoiceOutput: (Boolean) -> Unit,
     onBack: () -> Unit
 ) {
     val voices = listOf(
@@ -546,6 +623,15 @@ private fun SettingsScreen(
 
         SettingDivider(foreground)
 
+        ToggleRow(
+            "VOICE OUTPUT",
+            voiceOutputEnabled,
+            foreground,
+            onVoiceOutput
+        )
+
+        SettingDivider(foreground)
+
         SettingRow(
             "PHONE CONTROL",
             "NOT IMPLEMENTED",
@@ -576,7 +662,7 @@ private fun SettingsScreen(
         )
 
         Text(
-            "Voice output, wake detection and phone automation are not active yet.",
+            "Wake detection and phone automation are not active yet. Android system voice is used for spoken replies.",
             color = foreground.copy(alpha = 0.55f),
             fontSize = 11.sp,
             lineHeight = 17.sp
