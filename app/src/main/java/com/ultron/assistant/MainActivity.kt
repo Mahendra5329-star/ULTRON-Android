@@ -13,7 +13,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -22,28 +21,30 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 
 private val Black = Color(0xFF000000)
 private val White = Color(0xFFFFFFFF)
-private val Gray = Color(0xFF808080)
+
+private const val CHAT_URL =
+    "https://ultron-ai-backend-eq38.vercel.app/api/chat"
 
 class MainActivity : ComponentActivity() {
-    private lateinit var keyStore: SecureKeyStore
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        keyStore = SecureKeyStore(this)
+
         setContent {
             var showSettings by remember { mutableStateOf(false) }
-            var savedKey by remember { mutableStateOf(keyStore.read().orEmpty()) }
             var voice by remember { mutableStateOf("Kore") }
             var wakeWord by remember { mutableStateOf(true) }
             var clapWake by remember { mutableStateOf(false) }
@@ -52,12 +53,15 @@ class MainActivity : ComponentActivity() {
             MaterialTheme {
                 val bg = if (whiteTheme) White else Black
                 val fg = if (whiteTheme) Black else White
-                Box(Modifier.fillMaxSize().background(bg)) {
+
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(bg)
+                ) {
                     if (showSettings) {
                         SettingsScreen(
                             foreground = fg,
-                            background = bg,
-                            initialKey = savedKey,
                             voice = voice,
                             onVoice = { voice = it },
                             wakeWord = wakeWord,
@@ -66,17 +70,13 @@ class MainActivity : ComponentActivity() {
                             onClapWake = { clapWake = it },
                             whiteTheme = whiteTheme,
                             onTheme = { whiteTheme = it },
-                            onSaveKey = {
-                                keyStore.save(it)
-                                savedKey = it
-                            },
                             onBack = { showSettings = false }
                         )
                     } else {
                         HomeScreen(
+                            activity = this@MainActivity,
                             foreground = fg,
-                            onSettings = { showSettings = true },
-                            apiKeyPresent = savedKey.isNotBlank()
+                            onSettings = { showSettings = true }
                         )
                     }
                 }
@@ -87,76 +87,312 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun HomeScreen(
+    activity: MainActivity,
     foreground: Color,
-    onSettings: () -> Unit,
-    apiKeyPresent: Boolean
+    onSettings: () -> Unit
 ) {
+    var message by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf("READY") }
+    var loading by remember { mutableStateOf(false) }
+
+    val messages = remember {
+        mutableStateListOf<Pair<String, String>>()
+    }
+
     val transition = rememberInfiniteTransition(label = "orb")
+
     val rotation by transition.animateFloat(
-        initialValue = 0f, targetValue = (Math.PI * 2).toFloat(),
-        animationSpec = infiniteRepeatable(tween(18000, easing = LinearEasingCompat), RepeatMode.Restart),
+        initialValue = 0f,
+        targetValue = (Math.PI * 2).toFloat(),
+        animationSpec = infiniteRepeatable(
+            tween(18000, easing = LinearEasingCompat),
+            RepeatMode.Restart
+        ),
         label = "rotation"
     )
+
     val breathe by transition.animateFloat(
-        initialValue = 0.94f, targetValue = 1.04f,
-        animationSpec = infiniteRepeatable(tween(2200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        initialValue = 0.94f,
+        targetValue = 1.04f,
+        animationSpec = infiniteRepeatable(
+            tween(2200, easing = FastOutSlowInEasing),
+            RepeatMode.Reverse
+        ),
         label = "breathe"
     )
+
+    fun sendMessage() {
+        val userMessage = message.trim()
+
+        if (userMessage.isEmpty() || loading) return
+
+        messages.add("YOU" to userMessage)
+        message = ""
+        loading = true
+        status = "CONNECTING"
+
+        Thread {
+            var result = ""
+            var error: String? = null
+            var connection: HttpURLConnection? = null
+
+            try {
+                connection =
+                    (URL(CHAT_URL).openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        connectTimeout = 15000
+                        readTimeout = 60000
+                        doOutput = true
+                        setRequestProperty(
+                            "Content-Type",
+                            "application/json"
+                        )
+                        setRequestProperty(
+                            "Accept",
+                            "application/json"
+                        )
+                    }
+
+                val payload = JSONObject()
+                    .put("message", userMessage)
+                    .toString()
+
+                connection.outputStream.use { output ->
+                    output.write(payload.toByteArray(Charsets.UTF_8))
+                }
+
+                val responseCode = connection.responseCode
+
+                val responseStream =
+                    if (responseCode in 200..299) {
+                        connection.inputStream
+                    } else {
+                        connection.errorStream
+                    }
+
+                val responseText =
+                    responseStream?.bufferedReader()?.use {
+                        it.readText()
+                    } ?: ""
+
+                val json = JSONObject(responseText)
+
+                if (responseCode in 200..299) {
+                    result = json.optString(
+                        "reply",
+                        "No response received."
+                    )
+                } else {
+                    error = json.optString(
+                        "error",
+                        "Server error: $responseCode"
+                    )
+                }
+
+            } catch (e: Exception) {
+                error = e.message ?: "Connection failed."
+            } finally {
+                connection?.disconnect()
+            }
+
+            activity.runOnUiThread {
+                loading = false
+
+                if (error == null) {
+                    messages.add("ULTRON" to result)
+                    status = "ONLINE"
+                } else {
+                    messages.add("SYSTEM" to error!!)
+                    status = "CONNECTION ERROR"
+                }
+            }
+        }.start()
+    }
+
     Column(
-        Modifier.fillMaxSize().padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+        Modifier
+            .fillMaxSize()
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Spacer(Modifier.weight(1f))
-        Canvas(Modifier.size(280.dp)) {
+        Spacer(Modifier.height(12.dp))
+
+        Canvas(Modifier.size(180.dp)) {
             drawFibonacciOrb(rotation, breathe, foreground)
         }
-        Spacer(Modifier.height(30.dp))
+
+        Spacer(Modifier.height(8.dp))
+
         Text(
-            text = if (apiKeyPresent) "STANDBY" else "MISSING API KEY",
+            "ULTRON",
             color = foreground,
-            fontSize = 11.sp,
+            fontSize = 18.sp,
+            letterSpacing = 5.sp,
+            fontFamily = FontFamily.Monospace
+        )
+
+        Spacer(Modifier.height(8.dp))
+
+        Text(
+            status,
+            color = foreground.copy(alpha = 0.7f),
+            fontSize = 10.sp,
             letterSpacing = 3.sp,
             fontFamily = FontFamily.Monospace
         )
-        Spacer(Modifier.weight(1f))
+
+        Spacer(Modifier.height(12.dp))
+
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            if (messages.isEmpty()) {
+                Text(
+                    "ULTRON SYSTEM READY.\nSEND A MESSAGE TO BEGIN.",
+                    color = foreground.copy(alpha = 0.55f),
+                    fontSize = 11.sp,
+                    lineHeight = 19.sp,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
+
+            messages.forEach { item ->
+                Column {
+                    Text(
+                        item.first,
+                        color = foreground.copy(alpha = 0.55f),
+                        fontSize = 9.sp,
+                        letterSpacing = 2.sp
+                    )
+
+                    Spacer(Modifier.height(4.dp))
+
+                    Text(
+                        item.second,
+                        color = foreground,
+                        fontSize = 14.sp,
+                        lineHeight = 21.sp
+                    )
+                }
+            }
+
+            if (loading) {
+                Text(
+                    "ULTRON IS THINKING...",
+                    color = foreground.copy(alpha = 0.6f),
+                    fontSize = 10.sp,
+                    letterSpacing = 2.sp
+                )
+            }
+        }
+
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(foreground.copy(alpha = 0.08f))
+                .padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            BasicTextField(
+                value = message,
+                onValueChange = { message = it },
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(8.dp),
+                textStyle = TextStyle(
+                    color = foreground,
+                    fontSize = 14.sp
+                ),
+                singleLine = true,
+                decorationBox = { inner ->
+                    Box {
+                        if (message.isEmpty()) {
+                            Text(
+                                "Message ULTRON...",
+                                color = foreground.copy(alpha = 0.4f),
+                                fontSize = 13.sp
+                            )
+                        }
+                        inner()
+                    }
+                }
+            )
+
+            Text(
+                "SEND",
+                color = foreground,
+                fontSize = 11.sp,
+                letterSpacing = 2.sp,
+                modifier = Modifier
+                    .clickable { sendMessage() }
+                    .padding(10.dp)
+            )
+        }
+
         Text(
             "SETTINGS",
             color = foreground,
-            fontSize = 12.sp,
-            letterSpacing = 2.sp,
-            modifier = Modifier.clickable(onClick = onSettings).padding(18.dp)
+            fontSize = 11.sp,
+            letterSpacing = 3.sp,
+            modifier = Modifier
+                .clickable(onClick = onSettings)
+                .padding(16.dp)
         )
     }
 }
 
-private val LinearEasingCompat = androidx.compose.animation.core.LinearEasing
+private val LinearEasingCompat =
+    androidx.compose.animation.core.LinearEasing
 
-private fun DrawScope.drawFibonacciOrb(rotation: Float, scale: Float, foreground: Color) {
+private fun DrawScope.drawFibonacciOrb(
+    rotation: Float,
+    scale: Float,
+    foreground: Color
+) {
     val count = 700
     val goldenAngle = Math.PI * (3.0 - Math.sqrt(5.0))
     val radius = size.minDimension * 0.43f * scale
     val cx = size.width / 2f
     val cy = size.height / 2f
+
     val cosY = kotlin.math.cos(rotation)
     val sinY = kotlin.math.sin(rotation)
     val tilt = 0.28
+
     for (i in 0 until count) {
         val y = 1.0 - (i.toDouble() / (count - 1)) * 2.0
         val ring = kotlin.math.sqrt(1.0 - y * y)
         val theta = goldenAngle * i
+
         val x0 = kotlin.math.cos(theta) * ring
         val z0 = kotlin.math.sin(theta) * ring
+
         val x1 = x0 * cosY - z0 * sinY
         val z1 = x0 * sinY + z0 * cosY
-        val y1 = y * kotlin.math.cos(tilt) - z1 * kotlin.math.sin(tilt)
-        val z2 = y * kotlin.math.sin(tilt) + z1 * kotlin.math.cos(tilt)
+
+        val y1 =
+            y * kotlin.math.cos(tilt) -
+            z1 * kotlin.math.sin(tilt)
+
+        val z2 =
+            y * kotlin.math.sin(tilt) +
+            z1 * kotlin.math.cos(tilt)
+
         val perspective = 1.0 / (1.0 + z2 * 0.30)
+
         val px = cx + (x1 * radius * perspective).toFloat()
         val py = cy + (y1 * radius * perspective).toFloat()
-        val depth = ((z2 + 1.0) / 2.0).toFloat().coerceIn(0f, 1f)
-        val dotRadius = (0.65f + depth * 1.05f)
+
+        val depth =
+            ((z2 + 1.0) / 2.0).toFloat().coerceIn(0f, 1f)
+
+        val dotRadius = 0.65f + depth * 1.05f
         val alpha = (0.24f + depth * 0.76f).coerceIn(0f, 1f)
+
         drawCircle(
             color = foreground.copy(alpha = alpha),
             radius = dotRadius,
@@ -168,8 +404,6 @@ private fun DrawScope.drawFibonacciOrb(rotation: Float, scale: Float, foreground
 @Composable
 private fun SettingsScreen(
     foreground: Color,
-    background: Color,
-    initialKey: String,
     voice: String,
     onVoice: (String) -> Unit,
     wakeWord: Boolean,
@@ -178,95 +412,163 @@ private fun SettingsScreen(
     onClapWake: (Boolean) -> Unit,
     whiteTheme: Boolean,
     onTheme: (Boolean) -> Unit,
-    onSaveKey: (String) -> Unit,
     onBack: () -> Unit
 ) {
-    var keyText by remember(initialKey) { mutableStateOf(initialKey) }
-    var showKeyEditor by remember { mutableStateOf(false) }
-    val voices = listOf("Aoede", "Charon", "Kore", "Fenrir", "Puck", "Leda", "Orus", "Zephyr")
+    val voices = listOf(
+        "Aoede", "Charon", "Kore", "Fenrir",
+        "Puck", "Leda", "Orus", "Zephyr"
+    )
+
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(0.dp)
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 28.dp)
     ) {
-        Text("ULTRON", color = foreground, fontSize = 18.sp, letterSpacing = 4.sp)
+        Text(
+            "ULTRON",
+            color = foreground,
+            fontSize = 18.sp,
+            letterSpacing = 4.sp
+        )
+
         Spacer(Modifier.height(10.dp))
-        Text("SETTINGS", color = foreground.copy(alpha = .6f), fontSize = 10.sp, letterSpacing = 2.sp)
+
+        Text(
+            "SETTINGS",
+            color = foreground.copy(alpha = 0.6f),
+            fontSize = 10.sp,
+            letterSpacing = 2.sp
+        )
+
         Spacer(Modifier.height(24.dp))
         SettingDivider(foreground)
-        SettingRow("API KEY", if (initialKey.isBlank()) "NOT SET" else "••••${initialKey.takeLast(4)}", foreground) {
-            showKeyEditor = !showKeyEditor
-        }
-        if (showKeyEditor) {
-            BasicTextField(
-                value = keyText,
-                onValueChange = { keyText = it },
-                textStyle = TextStyle(color = foreground, fontSize = 14.sp),
-                singleLine = true,
-                decorationBox = { inner ->
-                    Box(Modifier.fillMaxWidth().padding(vertical = 14.dp)) {
-                        if (keyText.isEmpty()) Text("Paste Gemini API key", color = foreground.copy(alpha = .45f))
-                        inner()
-                    }
-                }
-            )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                Text("CLEAR", color = foreground, modifier = Modifier.clickable {
-                    keyText = ""; onSaveKey("")
-                }.padding(12.dp))
-                Text("SAVE", color = foreground, modifier = Modifier.clickable {
-                    onSaveKey(keyText.trim()); showKeyEditor = false
-                }.padding(12.dp))
-            }
-        }
+
+        SettingRow(
+            "GEMINI API",
+            "MANAGED ON SERVER",
+            foreground
+        ) {}
+
         SettingDivider(foreground)
+
         SettingRow("VOICE", voice, foreground) {
             val next = (voices.indexOf(voice) + 1) % voices.size
             onVoice(voices[next])
         }
+
         SettingDivider(foreground)
+
         ToggleRow("WAKE WORD", wakeWord, foreground, onWakeWord)
+
         SettingDivider(foreground)
+
         ToggleRow("THEME — WHITE", whiteTheme, foreground, onTheme)
+
         SettingDivider(foreground)
-        SettingRow("PHONE CONTROL", "NOT IMPLEMENTED", foreground) { }
+
+        SettingRow(
+            "PHONE CONTROL",
+            "NOT IMPLEMENTED",
+            foreground
+        ) {}
+
         SettingDivider(foreground)
-        ToggleRow("WAKEUP BY CLAP", clapWake, foreground, onClapWake)
+
+        ToggleRow(
+            "WAKEUP BY CLAP",
+            clapWake,
+            foreground,
+            onClapWake
+        )
+
         SettingDivider(foreground)
+
         Spacer(Modifier.height(24.dp))
-        Text("BACK", color = foreground, fontSize = 12.sp, letterSpacing = 2.sp,
-            modifier = Modifier.clickable(onClick = onBack).padding(vertical = 16.dp))
+
         Text(
-            "Voice preview, connection test, wake detection and device automation are not active in this foundation build.",
-            color = foreground.copy(alpha = .55f), fontSize = 11.sp, lineHeight = 17.sp
+            "BACK",
+            color = foreground,
+            fontSize = 12.sp,
+            letterSpacing = 2.sp,
+            modifier = Modifier
+                .clickable(onClick = onBack)
+                .padding(vertical = 16.dp)
+        )
+
+        Text(
+            "Voice output, wake detection and phone automation are not active yet.",
+            color = foreground.copy(alpha = 0.55f),
+            fontSize = 11.sp,
+            lineHeight = 17.sp
         )
     }
 }
 
 @Composable
-private fun SettingRow(title: String, value: String, foreground: Color, onClick: () -> Unit) {
+private fun SettingRow(
+    title: String,
+    value: String,
+    foreground: Color,
+    onClick: () -> Unit
+) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 20.dp),
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(title, color = foreground, fontSize = 12.sp, letterSpacing = 1.5.sp)
-        Text(value, color = foreground.copy(alpha = .6f), fontSize = 11.sp)
+        Text(
+            title,
+            color = foreground,
+            fontSize = 12.sp,
+            letterSpacing = 1.5.sp
+        )
+
+        Text(
+            value,
+            color = foreground.copy(alpha = 0.6f),
+            fontSize = 11.sp
+        )
     }
 }
 
 @Composable
-private fun ToggleRow(title: String, checked: Boolean, foreground: Color, onChange: (Boolean) -> Unit) {
+private fun ToggleRow(
+    title: String,
+    checked: Boolean,
+    foreground: Color,
+    onChange: (Boolean) -> Unit
+) {
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 10.dp),
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(title, color = foreground, fontSize = 12.sp, letterSpacing = 1.5.sp)
-        Switch(checked = checked, onCheckedChange = onChange)
+        Text(
+            title,
+            color = foreground,
+            fontSize = 12.sp,
+            letterSpacing = 1.5.sp
+        )
+
+        Switch(
+            checked = checked,
+            onCheckedChange = onChange
+        )
     }
 }
 
 @Composable
 private fun SettingDivider(foreground: Color) {
-    Spacer(Modifier.fillMaxWidth().height(1.dp).background(foreground.copy(alpha = .16f)))
+    Spacer(
+        Modifier
+            .fillMaxWidth()
+            .height(1.dp)
+            .background(foreground.copy(alpha = 0.16f))
+    )
 }
