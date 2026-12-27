@@ -113,6 +113,8 @@ class MainActivity : ComponentActivity() {
                             voice = voice,
                             onVoice = { voice = it },
                             availableVoiceNames = availableVoiceNames,
+                            textToSpeech = textToSpeech,
+                            ttsReady = ttsReady,
                             wakeWord = wakeWord,
                             onWakeWord = { wakeWord = it },
                             clapWake = clapWake,
@@ -141,7 +143,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun HomeScreen(
+ private fun HomeScreen(
     activity: MainActivity,
     foreground: Color,
     voiceOutputEnabled: Boolean,
@@ -400,7 +402,7 @@ private fun HomeScreen(
         Spacer(Modifier.height(8.dp))
 
         Text(
-            status,
+            Status,
             color = foreground.copy(alpha = 0.7f),
             fontSize = 10.sp,
             letterSpacing = 3.sp,
@@ -599,6 +601,8 @@ private fun SettingsScreen(
     voice: String,
     onVoice: (String) -> Unit,
     availableVoiceNames: List<String>,
+    textToSpeech: TextToSpeech,
+    ttsReady: Boolean,
     wakeWord: Boolean,
     onWakeWord: (Boolean) -> Unit,
     clapWake: Boolean,
@@ -626,127 +630,7 @@ private fun SettingsScreen(
 
         Text(
             "SETTINGS",
-            color = foreground.copy(alpha = 0.6f),
-            fontSize = 10.sp,
-            letterSpacing = 2.sp
-        )
-
-        Spacer(Modifier.height(24.dp))
-        SettingDivider(foreground)
-
-        SettingRow(
-            "GEMINI API",
-            "MANAGED ON SERVER",
-            foreground
-        ) {}
-
-        SettingDivider(foreground)
-
-        SettingRow(
-            "ANDROID TTS VOICE",
-            voice.ifBlank { "LOADING VOICES..." },
-            foreground
-        ) {
-            if (availableVoiceNames.isNotEmpty()) {
-                val currentIndex = availableVoiceNames.indexOf(voice)
-                val nextIndex =
-                    (currentIndex + 1) % availableVoiceNames.size
-
-                onVoice(availableVoiceNames[nextIndex])
-            }
-        }
-
-        Text(
-            if (availableVoiceNames.isEmpty()) {
-                "No English Android voices found yet. Check your phone's Text-to-speech settings."
-            } else {
-                "Tap ANDROID TTS VOICE to cycle through ${availableVoiceNames.size} installed English voices."
-            },
-            color = foreground.copy(alpha = 0.55f),
-            fontSize = 10.sp,
-            lineHeight = 16.sp
-        )
-
-        SettingDivider(foreground)
-
-        ToggleRow("WAKE WORD", wakeWord, foreground, onWakeWord)
-
-        SettingDivider(foreground)
-
-        ToggleRow("THEME — WHITE", whiteTheme, foreground, onTheme)
-
-        SettingDivider(foreground)
-
-        ToggleRow(
-            "VOICE OUTPUT",
-            voiceOutputEnabled,
-            foreground,
-            onVoiceOutput
-        )
-
-        SettingDivider(foreground)
-
-        SettingRow(
-            "PHONE CONTROL",
-            "NOT IMPLEMENTED",
-            foreground
-        ) {}
-
-        SettingDivider(foreground)
-
-        ToggleRow(
-            "WAKEUP BY CLAP",
-            clapWake,
-            foreground,
-            onClapWake
-        )
-
-        SettingDivider(foreground)
-
-        Spacer(Modifier.height(24.dp))
-
-        Text(
-            "BACK",
-            color = foreground,
-            fontSize = 12.sp,
-            letterSpacing = 2.sp,
-            modifier = Modifier
-                .clickable(onClick = onBack)
-                .padding(vertical = 16.dp)
-        )
-
-        Text(
-            "Wake detection and phone automation are not active yet. Android system voice is used for spoken replies.",
-            color = foreground.copy(alpha = 0.55f),
-            fontSize = 11.sp,
-            lineHeight = 17.sp
-        )
-    }
-}
-
-@Composable
-private fun SettingRow(
-    title: String,
-    value: String,
-    foreground: Color,
-    onClick: () -> Unit
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 20.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(
-            title,
-            color = foreground,
-            fontSize = 12.sp,
-            letterSpacing = 1.5.sp
-        )
-
-        Text(
+              
             value,
             color = foreground.copy(alpha = 0.6f),
             fontSize = 11.sp
