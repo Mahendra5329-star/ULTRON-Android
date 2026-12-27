@@ -1,5 +1,5 @@
-```kotlin
 package com.ultron.assistant
+
 import android.os.Bundle
 import android.Manifest
 import android.app.Activity
@@ -116,6 +116,7 @@ private fun HomeScreen(
     var isSpeaking by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
+
     val textToSpeech = remember(context) {
         TextToSpeech(context) { result ->
             ttsReady = result == TextToSpeech.SUCCESS
@@ -138,6 +139,7 @@ private fun HomeScreen(
     DisposableEffect(textToSpeech) {
         textToSpeech.setOnUtteranceProgressListener(
             object : UtteranceProgressListener() {
+
                 override fun onStart(utteranceId: String?) {
                     isSpeaking = true
                     status = "SPEAKING"
@@ -251,7 +253,8 @@ private fun HomeScreen(
         message = ""
         loading = true
         status = "CONNECTING"
-                Thread {
+
+        Thread {
             var result = ""
             var error: String? = null
             var connection: HttpURLConnection? = null
@@ -499,6 +502,7 @@ private fun HomeScreen(
         )
     }
 }
+
 private val LinearEasingCompat =
     androidx.compose.animation.core.LinearEasing
 
