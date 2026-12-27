@@ -1,5 +1,14 @@
 package com.ultron.assistant
 import android.os.Bundle
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -94,6 +103,66 @@ private fun HomeScreen(
     var message by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("READY") }
     var loading by remember { mutableStateOf(false) }
+
+    val context = LocalContext.current
+
+    val speechLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spokenText = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+
+            if (!spokenText.isNullOrBlank()) {
+                message = spokenText
+                status = "VOICE INPUT READY"
+            }
+        }
+    }
+
+    fun startVoiceInput() {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+            )
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to ULTRON")
+        }
+
+        try {
+            speechLauncher.launch(intent)
+        } catch (e: Exception) {
+            status = "VOICE INPUT UNAVAILABLE"
+        }
+    }
+
+    val microphonePermissionLauncher =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.RequestPermission()
+        ) { granted ->
+            if (granted) {
+                startVoiceInput()
+            } else {
+                status = "MICROPHONE PERMISSION DENIED"
+            }
+        }
+
+    fun requestVoiceInput() {
+        if (
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED
+        ) {
+            startVoiceInput()
+        } else {
+            microphonePermissionLauncher.launch(
+                Manifest.permission.RECORD_AUDIO
+            )
+        }
+    }
 
     val messages = remember {
         mutableStateListOf<Pair<String, String>>()
@@ -320,6 +389,16 @@ private fun HomeScreen(
                         inner()
                     }
                 }
+            )
+
+            Text(
+                "MIC",
+                color = foreground,
+                fontSize = 11.sp,
+                letterSpacing = 2.sp,
+                modifier = Modifier
+                    .clickable { requestVoiceInput() }
+                    .padding(10.dp)
             )
 
             Text(
