@@ -155,7 +155,91 @@ private fun HomeScreen(
     val context = LocalContext.current
 
     var micListening by remember { mutableStateOf(false) }
+    val microphonePermissionLauncher =
+    androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            micPermissionGranted = true
+        } else {
+            status = "MICROPHONE PERMISSION DENIED"
+            micListening = false
+        }
+    }
 
+fun stopMicrophoneListening() {
+    micListening = false
+
+    try {
+        speechRecognizer?.cancel()
+    } catch (_: Exception) {
+    }
+
+    status = "MICROPHONE OFF"
+}
+
+fun startMicrophoneListening() {
+    val recognizer = speechRecognizer
+
+    if (recognizer == null) {
+        status = "SPEECH RECOGNITION UNAVAILABLE"
+        micListening = false
+        return
+    }
+
+    if (
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) != PackageManager.PERMISSION_GRANTED
+    ) {
+        microphonePermissionLauncher.launch(
+            Manifest.permission.RECORD_AUDIO
+        )
+        return
+    }
+
+    if (micListening) return
+
+    try {
+        val listenIntent = Intent(
+            RecognizerIntent.ACTION_RECOGNIZE_SPEECH
+        ).apply {
+            putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+            )
+            putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE,
+                "en-IN"
+            )
+            putExtra(
+                RecognizerIntent.EXTRA_MAX_RESULTS,
+                1
+            )
+            putExtra(
+                RecognizerIntent.EXTRA_PARTIAL_RESULTS,
+                false
+            )
+        }
+
+        micListening = true
+        status = "MICROPHONE ON — SPEAK NOW"
+
+        recognizer.startListening(listenIntent)
+
+    } catch (_: Exception) {
+        micListening = false
+        status = "MICROPHONE START FAILED"
+    }
+}
+
+LaunchedEffect(micPermissionGranted) {
+    if (micPermissionGranted) {
+        micPermissionGranted = false
+        startMicrophoneListening()
+    }
+}
     val speechRecognizer = remember {
         if (SpeechRecognizer.isRecognitionAvailable(context)) {
             SpeechRecognizer.createSpeechRecognizer(context)
