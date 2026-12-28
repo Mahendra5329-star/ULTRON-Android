@@ -1,11 +1,15 @@
 package com.ultron.assistant
 
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.RecognitionListener
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -134,6 +138,7 @@ class MainActivity : ComponentActivity() {
                             textToSpeech = textToSpeech,
                             ttsReady = ttsReady,
                             selectedVoice = voice,
+                            wakeWordEnabled = wakeWord,
                             onSettings = { showSettings = true }
                         )
                     }
@@ -151,6 +156,7 @@ private fun HomeScreen(
     textToSpeech: TextToSpeech,
     ttsReady: Boolean,
     selectedVoice: String,
+    wakeWordEnabled: Boolean,
     onSettings: () -> Unit
 ) {
     var message by remember { mutableStateOf("") }
@@ -159,6 +165,7 @@ private fun HomeScreen(
     var isSpeaking by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
+    var wakeRestartCounter by remember { mutableStateOf(0) }
 
     LaunchedEffect(ttsReady, selectedVoice) {
         if (ttsReady) {
@@ -210,6 +217,7 @@ private fun HomeScreen(
                 status = "VOICE INPUT READY"
             }
         }
+        wakeRestartCounter++
     }
 
     fun startVoiceInput() {
@@ -257,6 +265,132 @@ private fun HomeScreen(
             microphonePermissionLauncher.launch(
                 Manifest.permission.RECORD_AUDIO
             )
+        }
+    }
+
+    DisposableEffect(wakeWordEnabled, wakeRestartCounter) {
+        if (!wakeWordEnabled) {
+            onDispose { }
+        } else if (!SpeechRecognizer.isRecognitionAvailable(context)) {
+            status = "SPEECH RECOGNITION UNAVAILABLE"
+            onDispose { }
+        } else if (
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.RECORD_AUDIO
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            status = "ENABLE MIC PERMISSION FIRST"
+            onDispose { }
+        } else {
+            val recognizer =
+                SpeechRecognizer.createSpeechRecognizer(context)
+
+            val handler = Handler(Looper.getMainLooper())
+            var disposed = false
+            var wakeTriggered = false
+
+            val listenIntent = Intent(
+                RecognizerIntent.ACTION_RECOGNIZE_SPEECH
+            ).apply {
+                putExtra(
+                    RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+                )
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+            }
+
+            fun listenAgain() {
+                if (!disposed) {
+                    handler.postDelayed({
+                        if (!disposed) {
+                            try {
+                                recognizer.startListening(listenIntent)
+                                status = "LISTENING FOR HEY ULTRON"
+                            } catch (_: Exception) {
+                                status = "WAKE WORD LISTENING ERROR"
+                            }
+                        }
+                    }, 700)
+                }
+            }
+
+            recognizer.setRecognitionListener(
+                object : RecognitionListener {
+
+                    override fun onReadyForSpeech(params: Bundle?) {
+                        status = "LISTENING FOR HEY ULTRON"
+                    }
+
+                    override fun onBeginningOfSpeech() {
+                        status = "HEARING YOU"
+                    }
+
+                    override fun onRmsChanged(rmsdB: Float) {}
+
+                    override fun onBufferReceived(buffer: ByteArray?) {}
+
+                    override fun onEndOfSpeech() {
+                        status = "PROCESSING WAKE WORD"
+                    }
+
+                    override fun onError(error: Int) {
+                        if (!wakeTriggered) {
+                            listenAgain()
+                        }
+                    }
+
+                    override fun onResults(results: Bundle?) {
+                        val phrases = results?.getStringArrayList(
+                            SpeechRecognizer.RESULTS_RECOGNITION
+                        ).orEmpty()
+
+                        val wakeDetected = phrases.any { phrase ->
+                            val normalized = phrase.lowercase(Locale.ROOT)
+
+                            normalized.contains("hey ultron") ||
+                                normalized.contains("hey ultra") ||
+                                normalized == "ultron"
+                        }
+
+                        if (wakeDetected && !disposed) {
+                            wakeTriggered = true
+
+                            try {
+                                recognizer.cancel()
+                            } catch (_: Exception) {
+                            }
+
+                            status = "ULTRON ACTIVATED"
+                            startVoiceInput()
+                        } else {
+                            listenAgain()
+                        }
+                    }
+
+                    override fun onPartialResults(partialResults: Bundle?) {}
+
+                    override fun onEvent(
+                        eventType: Int,
+                        params: Bundle?
+                    ) {}
+                }
+            )
+
+            listenAgain()
+
+            onDispose {
+                disposed = true
+                handler.removeCallbacksAndMessages(null)
+
+                try {
+                    recognizer.cancel()
+                    recognizer.destroy()
+                } catch (_: Exception) {
+                }
+            }
         }
     }
 
@@ -807,6 +941,13 @@ private fun SettingsScreen(
             wakeWord,
             foreground,
             onWakeWord
+        )
+
+        Text(
+            "When enabled, ULTRON listens for “Hey ULTRON” while this screen is open. After activation, speak your command. Microphone permission is required.",
+            color = foreground.copy(alpha = 0.55f),
+            fontSize = 10.sp,
+            lineHeight = 16.sp
         )
 
         SettingDivider(foreground)
