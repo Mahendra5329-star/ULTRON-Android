@@ -60,6 +60,7 @@ class MainActivity : ComponentActivity() {
             var showSettings by remember { mutableStateOf(false) }
             var voice by remember { mutableStateOf("") }
             var ttsReady by remember { mutableStateOf(false) }
+
             var availableVoiceNames by remember {
                 mutableStateOf<List<String>>(emptyList())
             }
@@ -143,7 +144,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
- private fun HomeScreen(
+private fun HomeScreen(
     activity: MainActivity,
     foreground: Color,
     voiceOutputEnabled: Boolean,
@@ -212,13 +213,18 @@ class MainActivity : ComponentActivity() {
     }
 
     fun startVoiceInput() {
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+        val intent = Intent(
+            RecognizerIntent.ACTION_RECOGNIZE_SPEECH
+        ).apply {
             putExtra(
                 RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                 RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
             )
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
-            putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to ULTRON")
+            putExtra(
+                RecognizerIntent.EXTRA_PROMPT,
+                "Speak to ULTRON"
+            )
         }
 
         try {
@@ -264,7 +270,10 @@ class MainActivity : ComponentActivity() {
         initialValue = 0f,
         targetValue = (Math.PI * 2).toFloat(),
         animationSpec = infiniteRepeatable(
-            tween(18000, easing = LinearEasingCompat),
+            tween(
+                18000,
+                easing = LinearEasingCompat
+            ),
             RepeatMode.Restart
         ),
         label = "rotation"
@@ -274,7 +283,10 @@ class MainActivity : ComponentActivity() {
         initialValue = 0.94f,
         targetValue = 1.04f,
         animationSpec = infiniteRepeatable(
-            tween(2200, easing = FastOutSlowInEasing),
+            tween(
+                2200,
+                easing = FastOutSlowInEasing
+            ),
             RepeatMode.Reverse
         ),
         label = "breathe"
@@ -297,15 +309,19 @@ class MainActivity : ComponentActivity() {
 
             try {
                 connection =
-                    (URL(CHAT_URL).openConnection() as HttpURLConnection).apply {
+                    (URL(CHAT_URL).openConnection()
+                        as HttpURLConnection).apply {
+
                         requestMethod = "POST"
                         connectTimeout = 15000
                         readTimeout = 60000
                         doOutput = true
+
                         setRequestProperty(
                             "Content-Type",
                             "application/json"
                         )
+
                         setRequestProperty(
                             "Accept",
                             "application/json"
@@ -317,7 +333,9 @@ class MainActivity : ComponentActivity() {
                     .toString()
 
                 connection.outputStream.use { output ->
-                    output.write(payload.toByteArray(Charsets.UTF_8))
+                    output.write(
+                        payload.toByteArray(Charsets.UTF_8)
+                    )
                 }
 
                 val responseCode = connection.responseCode
@@ -361,7 +379,11 @@ class MainActivity : ComponentActivity() {
                     messages.add("ULTRON" to result)
                     status = "ONLINE"
 
-                    if (voiceOutputEnabled && ttsReady && result.isNotBlank()) {
+                    if (
+                        voiceOutputEnabled &&
+                        ttsReady &&
+                        result.isNotBlank()
+                    ) {
                         textToSpeech.speak(
                             result,
                             TextToSpeech.QUEUE_FLUSH,
@@ -380,13 +402,20 @@ class MainActivity : ComponentActivity() {
     Column(
         Modifier
             .fillMaxSize()
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(
+                horizontal = 20.dp,
+                vertical = 12.dp
+            ),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Spacer(Modifier.height(12.dp))
 
         Canvas(Modifier.size(180.dp)) {
-            drawFibonacciOrb(rotation, breathe, foreground)
+            drawFibonacciOrb(
+                rotation,
+                breathe,
+                foreground
+            )
         }
 
         Spacer(Modifier.height(8.dp))
@@ -402,7 +431,7 @@ class MainActivity : ComponentActivity() {
         Spacer(Modifier.height(8.dp))
 
         Text(
-            Status,
+            status,
             color = foreground.copy(alpha = 0.7f),
             fontSize = 10.sp,
             letterSpacing = 3.sp,
@@ -461,7 +490,9 @@ class MainActivity : ComponentActivity() {
         Row(
             Modifier
                 .fillMaxWidth()
-                .background(foreground.copy(alpha = 0.08f))
+                .background(
+                    foreground.copy(alpha = 0.08f)
+                )
                 .padding(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -496,7 +527,9 @@ class MainActivity : ComponentActivity() {
                 fontSize = 11.sp,
                 letterSpacing = 2.sp,
                 modifier = Modifier
-                    .clickable { requestVoiceInput() }
+                    .clickable {
+                        requestVoiceInput()
+                    }
                     .padding(10.dp)
             )
 
@@ -522,7 +555,9 @@ class MainActivity : ComponentActivity() {
                 fontSize = 11.sp,
                 letterSpacing = 2.sp,
                 modifier = Modifier
-                    .clickable { sendMessage() }
+                    .clickable {
+                        sendMessage()
+                    }
                     .padding(10.dp)
             )
         }
@@ -548,8 +583,12 @@ private fun DrawScope.drawFibonacciOrb(
     foreground: Color
 ) {
     val count = 700
-    val goldenAngle = Math.PI * (3.0 - Math.sqrt(5.0))
-    val radius = size.minDimension * 0.43f * scale
+    val goldenAngle =
+        Math.PI * (3.0 - Math.sqrt(5.0))
+
+    val radius =
+        size.minDimension * 0.43f * scale
+
     val cx = size.width / 2f
     val cy = size.height / 2f
 
@@ -558,8 +597,12 @@ private fun DrawScope.drawFibonacciOrb(
     val tilt = 0.28
 
     for (i in 0 until count) {
-        val y = 1.0 - (i.toDouble() / (count - 1)) * 2.0
-        val ring = kotlin.math.sqrt(1.0 - y * y)
+        val y =
+            1.0 - (i.toDouble() / (count - 1)) * 2.0
+
+        val ring =
+            kotlin.math.sqrt(1.0 - y * y)
+
         val theta = goldenAngle * i
 
         val x0 = kotlin.math.cos(theta) * ring
@@ -576,16 +619,23 @@ private fun DrawScope.drawFibonacciOrb(
             y * kotlin.math.sin(tilt) +
             z1 * kotlin.math.cos(tilt)
 
-        val perspective = 1.0 / (1.0 + z2 * 0.30)
+        val perspective =
+            1.0 / (1.0 + z2 * 0.30)
 
-        val px = cx + (x1 * radius * perspective).toFloat()
-        val py = cy + (y1 * radius * perspective).toFloat()
+        val px =
+            cx + (x1 * radius * perspective).toFloat()
+
+        val py =
+            cy + (y1 * radius * perspective).toFloat()
 
         val depth =
-            ((z2 + 1.0) / 2.0).toFloat().coerceIn(0f, 1f)
+            ((z2 + 1.0) / 2.0)
+                .toFloat()
+                .coerceIn(0f, 1f)
 
         val dotRadius = 0.65f + depth * 1.05f
-        val alpha = (0.24f + depth * 0.76f).coerceIn(0f, 1f)
+        val alpha =
+            (0.24f + depth * 0.76f).coerceIn(0f, 1f)
 
         drawCircle(
             color = foreground.copy(alpha = alpha),
@@ -617,7 +667,10 @@ private fun SettingsScreen(
         Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 28.dp)
+            .padding(
+                horizontal = 24.dp,
+                vertical = 28.dp
+            )
     ) {
         Text(
             "ULTRON",
@@ -630,7 +683,213 @@ private fun SettingsScreen(
 
         Text(
             "SETTINGS",
-              
+            color = foreground.copy(alpha = 0.6f),
+            fontSize = 11.sp,
+            letterSpacing = 2.sp
+        )
+
+        Spacer(Modifier.height(24.dp))
+        SettingDivider(foreground)
+
+        SettingRow(
+            title = "GEMINI API",
+            value = "MANAGED ON SERVER",
+            foreground = foreground
+        ) {}
+
+        SettingDivider(foreground)
+
+        Text(
+            "ANDROID TTS VOICES",
+            color = foreground,
+            fontSize = 12.sp,
+            letterSpacing = 1.5.sp,
+            modifier = Modifier.padding(
+                top = 18.dp,
+                bottom = 8.dp
+            )
+        )
+
+        Text(
+            "SELECTED: ${voice.ifBlank { "LOADING..." }}",
+            color = foreground.copy(alpha = 0.65f),
+            fontSize = 10.sp,
+            lineHeight = 16.sp
+        )
+
+        Spacer(Modifier.height(8.dp))
+
+        if (availableVoiceNames.isEmpty()) {
+            Text(
+                "No English Android voices found. Check your phone's Text-to-speech settings.",
+                color = foreground.copy(alpha = 0.55f),
+                fontSize = 10.sp,
+                lineHeight = 16.sp
+            )
+        } else {
+            availableVoiceNames.forEach { voiceName ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = if (voiceName == voice) {
+                            "✓  $voiceName"
+                        } else {
+                            voiceName
+                        },
+                        color = if (voiceName == voice) {
+                            foreground
+                        } else {
+                            foreground.copy(alpha = 0.7f)
+                        },
+                        fontSize = 11.sp,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable {
+                                textToSpeech.stop()
+                                onVoice(voiceName)
+                            }
+                            .padding(vertical = 8.dp)
+                    )
+
+                    Text(
+                        text = "PREVIEW",
+                        color = foreground,
+                        fontSize = 9.sp,
+                        letterSpacing = 1.sp,
+                        modifier = Modifier
+                            .clickable {
+                                if (ttsReady) {
+                                    val previewVoice =
+                                        textToSpeech.voices
+                                            ?.firstOrNull {
+                                                it.name == voiceName
+                                            }
+
+                                    if (previewVoice != null) {
+                                        textToSpeech.stop()
+                                        textToSpeech.voice = previewVoice
+
+                                        textToSpeech.speak(
+                                            "Hello. This is how I sound as ULTRON.",
+                                            TextToSpeech.QUEUE_FLUSH,
+                                            null,
+                                            "ultron_preview_${System.currentTimeMillis()}"
+                                        )
+                                    }
+                                }
+                            }
+                            .padding(
+                                start = 12.dp,
+                                top = 8.dp,
+                                bottom = 8.dp
+                            )
+                    )
+                }
+            }
+
+            Text(
+                "Tap a voice name to select it. Tap PREVIEW to hear it before choosing.",
+                color = foreground.copy(alpha = 0.55f),
+                fontSize = 10.sp,
+                lineHeight = 16.sp
+            )
+        }
+
+        SettingDivider(foreground)
+
+        ToggleRow(
+            "WAKE WORD",
+            wakeWord,
+            foreground,
+            onWakeWord
+        )
+
+        SettingDivider(foreground)
+
+        ToggleRow(
+            "THEME — WHITE",
+            whiteTheme,
+            foreground,
+            onTheme
+        )
+
+        SettingDivider(foreground)
+
+        ToggleRow(
+            "VOICE OUTPUT",
+            voiceOutputEnabled,
+            foreground,
+            onVoiceOutput
+        )
+
+        SettingDivider(foreground)
+
+        SettingRow(
+            title = "PHONE CONTROL",
+            value = "NOT IMPLEMENTED",
+            foreground = foreground
+        ) {}
+
+        SettingDivider(foreground)
+
+        ToggleRow(
+            "WAKEUP BY CLAP",
+            clapWake,
+            foreground,
+            onClapWake
+        )
+
+        SettingDivider(foreground)
+
+        Spacer(Modifier.height(24.dp))
+
+        Text(
+            "BACK",
+            color = foreground,
+            fontSize = 12.sp,
+            letterSpacing = 2.sp,
+            modifier = Modifier
+                .clickable(onClick = onBack)
+                .padding(vertical = 16.dp)
+        )
+
+        Text(
+            "Wake detection and phone automation are not active yet. Android system voice is used for spoken replies.",
+            color = foreground.copy(alpha = 0.55f),
+            fontSize = 11.sp,
+            lineHeight = 17.sp
+        )
+    }
+}
+
+@Composable
+private fun SettingRow(
+    title: String,
+    value: String,
+    foreground: Color,
+    onClick: () -> Unit
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            title,
+            color = foreground,
+            fontSize = 12.sp,
+            letterSpacing = 1.5.sp
+        )
+
+        Text(
             value,
             color = foreground.copy(alpha = 0.6f),
             fontSize = 11.sp
@@ -672,6 +931,8 @@ private fun SettingDivider(foreground: Color) {
         Modifier
             .fillMaxWidth()
             .height(1.dp)
-            .background(foreground.copy(alpha = 0.16f))
+            .background(
+                foreground.copy(alpha = 0.16f)
+            )
     )
 }
