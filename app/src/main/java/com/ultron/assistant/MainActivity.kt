@@ -335,13 +335,8 @@ private fun HomeScreen(
                         micListening = false
 
                         if (!spokenText.isNullOrBlank()) {
-                            if (continuousListening) {
-                                pendingVoice = spokenText
-                                status = "COMMAND RECEIVED"
-                            } else {
-                                message = spokenText
-                                status = "VOICE INPUT READY"
-                            }
+                            pendingVoice = spokenText
+                            status = "COMMAND RECEIVED"
                         } else if (continuousListening) {
                             status = "LISTENING AGAIN..."
                             restartCounter++
@@ -433,6 +428,24 @@ private fun HomeScreen(
         val userMessage = message.trim()
 
         if (userMessage.isEmpty() || loading) return
+
+        val localReply = handleLocalCommand(activity, userMessage)
+        if (localReply != null) {
+            messages.add("YOU" to userMessage)
+            messages.add("ULTRON" to localReply)
+            message = ""
+            status = "ONLINE"
+
+            if (voiceOutputEnabled && ttsReady && localReply.isNotBlank()) {
+                textToSpeech.speak(
+                    localReply,
+                    TextToSpeech.QUEUE_FLUSH,
+                    null,
+                    "ultron_local_${System.currentTimeMillis()}"
+                )
+            }
+            return
+        }
 
         messages.add("YOU" to userMessage)
         message = ""
@@ -539,12 +552,32 @@ private fun HomeScreen(
 
     LaunchedEffect(pendingVoice) {
         val command = pendingVoice
-        if (command.isNotBlank() && continuousListening) {
-            message = command
-            sendMessage()
-            delay(900)
+        if (command.isNotBlank()) {
+            val localReply = handleLocalCommand(activity, command)
+
+            if (localReply != null) {
+                messages.add("YOU" to command)
+                messages.add("ULTRON" to localReply)
+                status = "ONLINE"
+
+                if (voiceOutputEnabled && ttsReady && localReply.isNotBlank()) {
+                    textToSpeech.speak(
+                        localReply,
+                        TextToSpeech.QUEUE_FLUSH,
+                        null,
+                        "ultron_local_${System.currentTimeMillis()}"
+                    )
+                }
+            } else {
+                message = command
+                sendMessage()
+            }
+
             if (continuousListening) {
-                startMicrophoneListening()
+                delay(900)
+                if (continuousListening) {
+                    startMicrophoneListening()
+                }
             }
             pendingVoice = ""
         }
@@ -848,6 +881,87 @@ private fun DrawScope.drawFibonacciOrb(
             radius = dotRadius,
             center = Offset(px, py)
         )
+    }
+}
+
+
+/**
+ * Handles commands that Android can safely perform directly.
+ * Returns null when the command should be sent to the ULTRON/Gemini backend.
+ */
+private fun handleLocalCommand(
+    activity: MainActivity,
+    rawCommand: String
+): String? {
+    val command = rawCommand.trim()
+        .lowercase(Locale.ROOT)
+        .replace(Regex("[.!?,]+$"), "")
+        .replace(Regex("\\s+"), " ")
+
+    if (
+        command == "what's the time" ||
+        command == "what is the time" ||
+        command == "tell me the time" ||
+        command == "current time" ||
+        command == "time"
+    ) {
+        val now = java.text.SimpleDateFormat(
+            "h:mm a",
+            Locale.getDefault()
+        ).format(java.util.Date())
+        return "The time is $now."
+    }
+
+    if (
+        command == "what's today's date" ||
+        command == "what is today's date" ||
+        command == "what is the date" ||
+        command == "today's date" ||
+        command == "date"
+    ) {
+        val today = java.text.SimpleDateFormat(
+            "EEEE, d MMMM yyyy",
+            Locale.getDefault()
+        ).format(java.util.Date())
+        return "Today is $today."
+    }
+
+    val appMatch = Regex(
+        "^(open|launch|start)\\s+(?:the\\s+)?(.+)$"
+    ).matchEntire(command) ?: return null
+
+    val appName = appMatch.groupValues[2]
+        .replace(Regex("\\s+"), " ")
+        .trim()
+
+    val packages = mapOf(
+        "instagram" to "com.instagram.android",
+        "youtube" to "com.google.android.youtube",
+        "whatsapp" to "com.whatsapp",
+        "chrome" to "com.android.chrome",
+        "google chrome" to "com.android.chrome",
+        "gmail" to "com.google.android.gm",
+        "google maps" to "com.google.android.apps.maps",
+        "maps" to "com.google.android.apps.maps",
+        "play store" to "com.android.vending",
+        "google photos" to "com.google.android.apps.photos",
+        "photos" to "com.google.android.apps.photos"
+    )
+
+    val packageName = packages[appName] ?: return null
+    val launchIntent = activity.packageManager
+        .getLaunchIntentForPackage(packageName)
+
+    if (launchIntent == null) {
+        return "$appName is not installed or cannot be opened on this device."
+    }
+
+    return try {
+        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        activity.startActivity(launchIntent)
+        "Opening ${appName.replaceFirstChar { it.uppercase() }}."
+    } catch (_: Exception) {
+        "I couldn't open $appName. Please check whether the app is available on your phone."
     }
 }
 
